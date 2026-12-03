@@ -1,27 +1,30 @@
-# Stage 1: base
-FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/aspnet:11.0 AS base
+# Stage 1: base (uses target platform architecture for ASP.NET runtime)
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS base
 WORKDIR /app
 EXPOSE 8080
 EXPOSE 443
 
-# Stage 2: build
+# Stage 2: build/publish (SDK runs natively on host platform for speed)
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build
+ARG TARGETARCH
+ARG TARGETOS
+
 WORKDIR /src
-COPY ["CadmusMinervaApi/CadmusMinervaApi.csproj", "CadmusMinervaApi/"]
-# copy local packages to avoid using a NuGet custom feed, then restore
-# COPY ./local-packages /src/local-packages
-RUN dotnet restore "CadmusMinervaApi/CadmusMinervaApi.csproj" -s https://api.nuget.org/v3/index.json --verbosity n
-# copy the content of the API project
+
+# Copy project files and source
 COPY . .
-# build it
-RUN dotnet build "CadmusMinervaApi/CadmusMinervaApi.csproj" -c Release -o /app/build
 
-# Stage 3: publish
-FROM build AS publish
-RUN dotnet publish "CadmusMinervaApi/CadmusMinervaApi.csproj" -c Release -o /app/publish
+# Use bash to map amd64 -> x64 and build for the target RID cleanly
+RUN /bin/bash -c '\
+    RID_ARCH="${TARGETARCH/amd64/x64}" && \
+    dotnet publish "CadmusMinervaApi/CadmusMinervaApi.csproj" \
+    -c Release \
+    -r "${TARGETOS:-linux}-${RID_ARCH}" \
+    --no-self-contained \
+    -o /app/publish'
 
-# Stage 4: final
+# Stage 3: final image
 FROM base AS final
 WORKDIR /app
-COPY --from=publish /app/publish .
+COPY --from=build /app/publish .
 ENTRYPOINT ["dotnet", "CadmusMinervaApi.dll"]

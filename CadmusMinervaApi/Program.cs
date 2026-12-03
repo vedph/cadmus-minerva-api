@@ -56,6 +56,11 @@ public static class Program
 
         // previewer
         services.AddSingleton(p => ServiceConfigurator.GetPreviewer(p, config));
+
+        // metadata builder factory provider
+        services.AddSingleton<IItemMetadataBuilderFactoryProvider>(_ =>
+            new StandardItemMetadataBuilderFactoryProvider(
+                config.GetConnectionString("Default")!));
     }
 
     /// <summary>
